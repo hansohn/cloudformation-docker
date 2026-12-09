@@ -56,10 +56,10 @@ architectures without a published binary, so multi-arch builds still pass.
 ```bash
 # Pull and run the latest version
 docker pull hansohn/cloudformation:latest
-docker run -it --rm hansohn/cloudformation:latest aws --version
+docker run --rm hansohn/cloudformation:latest aws --version
 
 # Run with your templates mounted
-docker run -it --rm -v $(pwd):/workspace -w /workspace hansohn/cloudformation:latest cfn-lint templates/*.yaml
+docker run --rm -v $(pwd):/workspace -w /workspace hansohn/cloudformation:latest cfn-lint templates/*.yaml
 ```
 
 ## Usage
@@ -102,7 +102,7 @@ Docker will automatically pull the correct architecture for your system.
 #### Lint Templates
 
 ```bash
-docker run -it --rm -v $(pwd):/workspace -w /workspace \
+docker run --rm -v $(pwd):/workspace -w /workspace \
   hansohn/cloudformation:latest cfn-lint templates/*.yaml
 ```
 
@@ -111,7 +111,7 @@ docker run -it --rm -v $(pwd):/workspace -w /workspace \
 Needs AWS credentials:
 
 ```bash
-docker run -it --rm -v $(pwd):/workspace -w /workspace -v ~/.aws:/root/.aws \
+docker run --rm -v $(pwd):/workspace -w /workspace -v ~/.aws:/root/.aws \
   hansohn/cloudformation:latest \
   aws cloudformation validate-template --template-body file://templates/stack.yaml
 ```
@@ -119,14 +119,14 @@ docker run -it --rm -v $(pwd):/workspace -w /workspace -v ~/.aws:/root/.aws \
 #### Format Templates
 
 ```bash
-docker run -it --rm -v $(pwd):/workspace -w /workspace \
+docker run --rm -v $(pwd):/workspace -w /workspace \
   hansohn/cloudformation:latest rain fmt --write templates/stack.yaml
 ```
 
 #### Validate Policy Rules
 
 ```bash
-docker run -it --rm -v $(pwd):/workspace -w /workspace \
+docker run --rm -v $(pwd):/workspace -w /workspace \
   hansohn/cloudformation:latest \
   cfn-guard validate --data templates/ --rules rules/
 ```
