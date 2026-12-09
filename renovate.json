@@ -1,9 +1,12 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    ":semanticCommits",
+    "helpers:pinGitHubActionDigests",
+    "schedule:weekly"
   ],
-  "description": "Renovate manages GitHub Actions, the Debian base image, and the pinned CloudFormation tooling versions declared as ARGs in the Dockerfile.",
+  "description": "Renovate manages GitHub Actions, the Debian base image, the pinned CloudFormation tooling versions declared as ARGs in the Dockerfile, and the pinned tool versions declared in workflow env blocks.",
   "enabledManagers": [
     "github-actions",
     "dockerfile",
@@ -20,6 +23,16 @@
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s+ARG \\w+_VERSION=(?<currentValue>\\S+)"
       ],
       "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Bump pinned tool versions declared in workflow env blocks",
+      "managerFilePatterns": [
+        "/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s+\\w+_VERSION: '(?<currentValue>[^']+)'"
+      ]
     }
   ]
 }
