@@ -20,11 +20,16 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
 
 env:
   BUILD_CONTEXT: '.'
   DOCKER_PLATFORMS: 'linux/amd64,linux/arm64'
+  # renovate: datasource=pypi depName=yamllint
+  YAMLLINT_VERSION: '1.38.0'
+  # renovate: datasource=github-releases depName=rhysd/actionlint extractVersion=^v(?<version>.*)$
+  ACTIONLINT_VERSION: '1.7.12'
+  # renovate: datasource=pypi depName=zizmor
+  ZIZMOR_VERSION: '1.31.1'
 
 jobs:
   lint:
@@ -33,10 +38,32 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install linters
+        run: |
+          # The runner image ships its own yamllint, so install the pinned
+          # version into a separate pipx home and put it first on PATH.
+          bin_dir="${RUNNER_TEMP}/bin"
+          PIPX_HOME="${RUNNER_TEMP}/pipx" PIPX_BIN_DIR="${bin_dir}" \
+            pipx install "yamllint==${YAMLLINT_VERSION}"
+          PIPX_HOME="${RUNNER_TEMP}/pipx" PIPX_BIN_DIR="${bin_dir}" \
+            pipx install "zizmor==${ZIZMOR_VERSION}"
+          script_url="https://raw.githubusercontent.com/rhysd/actionlint/v${ACTIONLINT_VERSION}/scripts/download-actionlint.bash"
+          bash <(curl -fsSL "${script_url}") "${ACTIONLINT_VERSION}" "${bin_dir}"
+          echo "${bin_dir}" >> "$GITHUB_PATH"
+
+      - name: Lint YAML and workflows
+        run: make lint
+        env:
+          # zizmor runs its online audits (known-vulnerable-actions,
+          # impostor-commit) only when a token is set.
+          GH_TOKEN: ${{ github.token }}
 
       - name: Lint Dockerfile
-        uses: hadolint/hadolint-action@v3.5.0
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387  # v3.5.0
         with:
           dockerfile: Dockerfile
           failure-threshold: error
@@ -47,13 +74,15 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    needs: [ lint ]
+    needs: [lint]
     if: |
       github.event_name == 'workflow_dispatch'
       || (github.event_name == 'push' && github.ref_type == 'branch')
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Prepare metadata
         id: prep
@@ -67,14 +96,14 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
       - name: Docker meta
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
           images: ${{ steps.prep.outputs.repo }}
           tags: |
@@ -84,7 +113,7 @@ jobs:
             type=raw,value=latest
 
       - name: Build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: ${{ env.BUILD_CONTEXT }}
           platforms: ${{ env.DOCKER_PLATFORMS }}
@@ -102,15 +131,20 @@ jobs:
           sbom: true
 
       - name: Build Summary
+        env:
+          VERSION: ${{ steps.prep.outputs.version }}
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          echo "### Build Complete :rocket:" >> $GITHUB_STEP_SUMMARY
-          echo "- **Version:** ${{ steps.prep.outputs.version }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Platforms:** ${{ env.DOCKER_PLATFORMS }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Published:** no (verification build)" >> $GITHUB_STEP_SUMMARY
-          echo "- **Tags:**" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo "${{ steps.meta.outputs.tags }}" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          {
+            echo "### Build Complete :rocket:"
+            echo "- **Version:** ${VERSION}"
+            echo "- **Platforms:** ${DOCKER_PLATFORMS}"
+            echo "- **Published:** no (verification build)"
+            echo "- **Tags:**"
+            echo '```'
+            echo "${TAGS}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # The only job that pushes to the registry. Two triggers:
   #   * a version tag  -> publishes that tag's tree (an explicit release)
@@ -125,13 +159,15 @@ jobs:
     name: Publish
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    needs: [ lint ]
+    needs: [lint]
     if: |
       github.event_name == 'schedule'
       || (github.event_name == 'push' && github.ref_type == 'tag')
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Prepare metadata
         id: prep
@@ -145,20 +181,20 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Login to DockerHub
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
       - name: Docker meta
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
           images: ${{ steps.prep.outputs.repo }}
           tags: |
@@ -168,7 +204,7 @@ jobs:
             type=raw,value=latest
 
       - name: Build and push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: ${{ env.BUILD_CONTEXT }}
           platforms: ${{ env.DOCKER_PLATFORMS }}
@@ -185,7 +221,7 @@ jobs:
           sbom: true
 
       - name: Run Trivy vulnerability scan
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
           image-ref: ${{ steps.prep.outputs.repo }}:${{ steps.prep.outputs.version }}
           format: table
@@ -194,49 +230,59 @@ jobs:
           ignore-unfixed: true
 
       - name: Publish Summary
+        env:
+          VERSION: ${{ steps.prep.outputs.version }}
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          echo "### Publish Complete :rocket:" >> $GITHUB_STEP_SUMMARY
-          echo "- **Version:** ${{ steps.prep.outputs.version }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Platforms:** ${{ env.DOCKER_PLATFORMS }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Trigger:** ${{ github.event_name }} (${{ github.ref_name }})" >> $GITHUB_STEP_SUMMARY
-          echo "- **Tags:**" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo "${{ steps.meta.outputs.tags }}" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          {
+            echo "### Publish Complete :rocket:"
+            echo "- **Version:** ${VERSION}"
+            echo "- **Platforms:** ${DOCKER_PLATFORMS}"
+            echo "- **Trigger:** ${GITHUB_EVENT_NAME} (${GITHUB_REF_NAME})"
+            echo "- **Tags:**"
+            echo '```'
+            echo "${TAGS}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   dockerhub:
     name: Dockerhub
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [ publish ]
+    needs: [publish]
     if: needs.publish.result == 'success'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set DOCKER_REPO env
-        run: echo "DOCKER_REPO=${GITHUB_REPOSITORY%-docker}" >> $GITHUB_ENV
+        run: echo "DOCKER_REPO=${GITHUB_REPOSITORY%-docker}" >> "$GITHUB_ENV"
 
       - name: Update dockerHub description
-        uses: peter-evans/dockerhub-description@v5
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa  # v5.0.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.DOCKER_REPO }}
           short-description: ${{ github.event.repository.description }}
+          # Docker Hub cannot resolve the README's relative links, so make
+          # them absolute links to this repository.
+          enable-url-completion: true
 
   slack:
     name: Slack
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [ build, publish, dockerhub ]
+    needs: [build, publish, dockerhub]
     if: always()
+    permissions:
+      # The Slack action reads this run's job results.
+      actions: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
       - name: Slack Notification
-        uses: Gamesight/slack-workflow-status@v2.0.0
+        uses: Gamesight/slack-workflow-status@2e709ce51fd47f02b7221db8547e6e6f49f81f1d  # v2.0.0
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           slack_webhook_url: ${{ secrets.SLACK_WEBHOOK }}
