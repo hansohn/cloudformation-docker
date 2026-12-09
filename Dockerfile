@@ -111,6 +111,7 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
 COPY --from=builder /aws-cli-bin/ /usr/local/bin/
 COPY --from=builder /usr/local/aws-cli/ /usr/local/aws-cli/
 COPY --from=builder /opt/bin/ /usr/local/bin/
+COPY config/.bashrc /root/.bashrc
 
 # cfn-lint (isolated venv; avoids Debian's externally-managed pip restriction)
 ENV CFN_LINT_HOME=/opt/cfn-lint
